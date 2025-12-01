@@ -1,10 +1,15 @@
 """
 Maximum Utility Matching Algorithm
 
-ASSIGNMENT: Person 1
+BASIC IMPLEMENTATION: Team consolidation branch
 Implements maximum total utility matching using the Hungarian algorithm.
+
+TODO: Person 1 to refine edge case handling and optimization
 """
-from typing import List, Dict
+from typing import List, Dict, Tuple
+import statistics
+import numpy as np
+from scipy.optimize import linear_sum_assignment
 from models.preferences import UserPreference
 from models.responses import RulesetStats, UserStats
 from utils.utility_calculator import calculate_utility
@@ -14,85 +19,134 @@ def calculate_statistics(preferences: List[UserPreference]) -> RulesetStats:
     """
     Calculate statistics for the maximum utility matching.
 
-    Finds the matching that maximizes total group utility using the
-    Hungarian algorithm (linear_sum_assignment from scipy).
+    Uses Hungarian algorithm (linear_sum_assignment) to find optimal matching.
 
-    Args:
-        preferences: List of user preference objects
-
-    Returns:
-        RulesetStats object with:
-        - group_satisfaction_score: Average utility (total utility / num people)
-        - group_fairness_score: Fairness metric based on variance
-        - min_utility: Minimum utility in the optimal matching
-        - max_utility: Maximum utility in the optimal matching
-        - std_dev: Standard deviation of utilities in the matching
-        - user_stats: Per-user utility in the optimal matching
-
-    TODO: Person 1 to implement
-    Steps:
-    1. Create cost matrix using utility_calculator.calculate_utility()
-    2. Use scipy.optimize.linear_sum_assignment(cost_matrix, maximize=True)
-    3. Calculate statistics from the optimal matching
-    4. Handle exclusions (set utility to -inf or very negative for excluded pairs)
+    TODO: Add caching for large groups
+    TODO: Optimize memory usage for very large groups
     """
-    # PLACEHOLDER IMPLEMENTATION
-    user_stats = {}
-    for pref in preferences:
-        user_stats[pref.user_id] = UserStats(
-            expected_utility=7.5,
-            variance=0.0  # Single matching has no variance per person
-        )
-
-    return RulesetStats(
-        group_satisfaction_score=7.5,
-        group_fairness_score=6.5,
-        min_utility=5.0,
-        max_utility=10.0,
-        std_dev=1.8,
-        user_stats=user_stats
-    )
+    _, stats = _find_optimal_matching(preferences)
+    return stats
 
 
-def generate_matching(preferences: List[UserPreference]) -> Dict[str, str]:
+def generate_matching(preferences: List[UserPreference], seed: int = None) -> Dict[str, str]:
     """
     Generate the optimal maximum utility matching.
 
-    Uses the same algorithm as calculate_statistics to find the best matching.
-
-    Args:
-        preferences: List of user preference objects
-
-    Returns:
-        Dict mapping giver_id -> receiver_id
-
-    TODO: Person 1 to implement
-    Should use the same logic as calculate_statistics to ensure consistency.
+    Note: seed parameter is ignored since Hungarian algorithm is deterministic.
     """
-    # PLACEHOLDER IMPLEMENTATION
     matching, _ = _find_optimal_matching(preferences)
     return matching
 
 
-def _find_optimal_matching(preferences: List[UserPreference]) -> tuple[Dict[str, str], RulesetStats]:
+def _find_optimal_matching(preferences: List[UserPreference]) -> Tuple[Dict[str, str], RulesetStats]:
     """
-    Internal helper to find optimal matching and stats.
+    Find optimal matching using Hungarian algorithm.
 
-    This can be shared between calculate_statistics and generate_matching
-    to avoid code duplication.
+    Basic Implementation:
+    - Build utility matrix
+    - Use scipy's linear_sum_assignment with maximize=True
+    - Handle exclusions by setting utility to -inf
+    - Handle self-matching by setting utility to -inf
 
-    TODO: Person 1 to implement
+    TODO: Better handle edge cases with many exclusions
+    TODO: Add fallback for cases where no valid matching exists
     """
-    # PLACEHOLDER
+    if not preferences:
+        return {}, RulesetStats(
+            group_satisfaction_score=0.0,
+            group_fairness_score=0.0,
+            min_utility=0.0,
+            max_utility=0.0,
+            std_dev=0.0,
+            user_stats={}
+        )
+
+    pref_dict = {pref.user_id: pref for pref in preferences}
     user_ids = [pref.user_id for pref in preferences]
     n = len(user_ids)
 
-    # Simple placeholder matching
-    matching = {}
-    for i in range(n):
-        giver = user_ids[i]
-        receiver = user_ids[(i + 1) % n]
-        matching[giver] = receiver
+    if n == 1:
+        return {}, RulesetStats(
+            group_satisfaction_score=0.0,
+            group_fairness_score=0.0,
+            min_utility=0.0,
+            max_utility=0.0,
+            std_dev=0.0,
+            user_stats={}
+        )
 
-    stats = calculate_statistics(preferences)
+    # Build utility matrix
+    # utility_matrix[i][j] = utility if user_ids[i] gives to user_ids[j]
+    utility_matrix = np.zeros((n, n))
+
+    for i, giver_id in enumerate(user_ids):
+        giver = pref_dict[giver_id]
+        for j, receiver_id in enumerate(user_ids):
+            receiver = pref_dict[receiver_id]
+
+            # No self-matching
+            if giver_id == receiver_id:
+                utility_matrix[i][j] = -1e9
+            # Respect exclusions
+            elif receiver_id in giver.exclusions:
+                utility_matrix[i][j] = -1e9
+            else:
+                utility_matrix[i][j] = calculate_utility(giver, receiver)
+
+    # Find optimal matching using Hungarian algorithm
+    row_ind, col_ind = linear_sum_assignment(utility_matrix, maximize=True)
+
+    # Build matching dict and collect utilities
+    matching = {}
+    utilities = {}
+    for i, j in zip(row_ind, col_ind):
+        giver_id = user_ids[i]
+        receiver_id = user_ids[j]
+        matching[giver_id] = receiver_id
+        utilities[giver_id] = utility_matrix[i][j]
+
+    # Calculate statistics
+    utility_values = [u for u in utilities.values() if u > -1e8]  # Filter out invalid pairs
+
+    if not utility_values:
+        # No valid matching found
+        return matching, RulesetStats(
+            group_satisfaction_score=0.0,
+            group_fairness_score=0.0,
+            min_utility=0.0,
+            max_utility=0.0,
+            std_dev=0.0,
+            user_stats={}
+        )
+
+    min_util = min(utility_values)
+    max_util = max(utility_values)
+    avg_util = statistics.mean(utility_values)
+    std_dev = statistics.stdev(utility_values) if len(utility_values) > 1 else 0.0
+
+    # Fairness score
+    if avg_util > 0:
+        cv = std_dev / avg_util
+        fairness_score = max(0.0, 10.0 * (1.0 - cv))
+    else:
+        fairness_score = 0.0
+
+    # Build user stats
+    user_stats = {
+        user_id: UserStats(
+            expected_utility=round(utilities.get(user_id, 0.0), 2),
+            variance=0.0  # Single matching has no variance per person
+        )
+        for user_id in user_ids
+    }
+
+    stats = RulesetStats(
+        group_satisfaction_score=round(avg_util, 2),
+        group_fairness_score=round(min(10.0, fairness_score), 2),
+        min_utility=round(min_util, 2),
+        max_utility=round(max_util, 2),
+        std_dev=round(std_dev, 2),
+        user_stats=user_stats
+    )
+
     return matching, stats
