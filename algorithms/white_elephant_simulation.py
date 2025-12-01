@@ -128,8 +128,9 @@ def _happiness_calculator(preferences: UserPreference, gift_status: Dict) -> flo
     - Base happiness of 9 if perfect match, adjusted by distances
     - Clamped to range [0, 10]
 
-    TODO: Consider non-linear happiness scaling
-    TODO: Factor in thoughtfulness preference
+    TODO Joanna: Consider non-linear happiness scaling
+    TODO Joanna: Factor in thoughtfulness preference
+    TODO Joanna: Anything else you noted in outline that you wanted to implement
     """
     novelty_distance = preferences.preference_novelty_receiving - gift_status["novelty"]
     practicality_distance = preferences.preference_practicality_receiving - gift_status["practicality"]
@@ -236,8 +237,8 @@ def _simulate_single_game(preferences: List[UserPreference]) -> Dict:
     - Gifts can only be stolen 3 times max
     - Stolen-from player gets to go again
 
-    TODO: Implement "can't steal back immediately" rule
-    TODO: Apply we_hate_being_stolen_from penalty to final happiness
+    TODO Joana: Implement "can't steal back immediately" rule
+    TODO Joana: Apply we_hate_being_stolen_from penalty to final happiness
     """
     prefs_by_id = {p.user_id: p for p in preferences}
 

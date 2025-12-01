@@ -4,7 +4,7 @@ Random Matching Algorithm
 BASIC IMPLEMENTATION: Team consolidation branch
 Implements random gift exchange matching with expected statistics calculation.
 
-TODO: Person 1 to refine with more sophisticated expected value calculations
+TODO Justin: refine with more sophisticated expected value calculations
 """
 from typing import List, Dict
 import random
@@ -99,8 +99,8 @@ def generate_matching(preferences: List[UserPreference], seed: int = None) -> Di
     - Uses rejection sampling to find valid derangement
     - Falls back to circular matching if no valid derangement found after max attempts
 
-    TODO: Implement more efficient derangement algorithm
-    TODO: Better handle cases with many exclusions
+    TODO Justing: Implement more efficient derangement algorithm
+    TODO Justin: Better handle cases with many exclusions
     """
     if seed is not None:
         random.seed(seed)
