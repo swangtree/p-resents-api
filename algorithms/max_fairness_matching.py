@@ -7,6 +7,8 @@ Implements fairness-optimized matching using minimax approach.
 Algorithm:
 - For small groups (n <= 8): Exhaustive search trying all permutations
 - For larger groups (n > 8): Greedy approach prioritizing worst-off users
+
+TODO Stefanie: Can change algorithm to be more efficient by using what we talked about - starting with only edges of max utility + trying to find matching, if it doesn't exist go to 9, then 8, etc.
 """
 from typing import List, Dict, Tuple
 import statistics
