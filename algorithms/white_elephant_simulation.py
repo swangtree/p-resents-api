@@ -129,8 +129,6 @@ def _happiness_calculator(preferences: UserPreference, gift_status: Dict) -> flo
     - Clamped to range [0, 10]
 
     TODO Joanna: Consider non-linear happiness scaling
-    TODO Joanna: Factor in thoughtfulness preference
-    TODO Joanna: Anything else you noted in outline that you wanted to implement
     """
     novelty_distance = preferences.preference_novelty_receiving - gift_status["novelty"]
     practicality_distance = preferences.preference_practicality_receiving - gift_status["practicality"]
@@ -142,6 +140,14 @@ def _happiness_calculator(preferences: UserPreference, gift_status: Dict) -> flo
 
     return max(0, min(10, happiness))
 
+def _gift_owner(gift_name: str) -> str: 
+    """
+    Helper function for identifying the owner of a gift.
+
+    Implementation by: Joanna
+
+    """
+    return gift_name.rsplit("'s gift", 1)[0]
 
 def _open_new_gift(user_id: str, gift_status: Dict, assignments: Dict,
                    member_stats: Dict, prefs_by_id: Dict) -> None:
@@ -150,11 +156,12 @@ def _open_new_gift(user_id: str, gift_status: Dict, assignments: Dict,
 
     Implementation by: Joanna
 
-    TODO: Ensure player can't randomly choose their own gift
     """
     available_gifts = [
         gift for gift, status in gift_status.items()
-        if status["opened"] == 0 and status["stolen"] <= 3
+        if status["opened"] == 0 
+        and status["stolen"] <= 3 
+        and _gift_owner != user_id
     ]
 
     if not available_gifts:
@@ -169,7 +176,7 @@ def _open_new_gift(user_id: str, gift_status: Dict, assignments: Dict,
     )
 
 
-def _choose_best_steal_target(user_id: str, prefs_by_id: Dict, gift_status: Dict) -> tuple:
+def _choose_best_steal_target(user_id: str, prefs_by_id: Dict, gift_status: Dict, last_steal: Dict) -> tuple:
     """
     Find the best gift to steal based on happiness + stealing enjoyment bonus.
 
@@ -183,7 +190,10 @@ def _choose_best_steal_target(user_id: str, prefs_by_id: Dict, gift_status: Dict
 
     available_gifts = [
         gift for gift, status in gift_status.items()
-        if status["opened"] == 1 and status["stolen"] <= 3
+        if status["opened"] == 0 
+        and status["stolen"] <= 3 
+        and _gift_owner != user_id
+        and not (last_steal["gift"] == gift and last_steal["victim"] == user_id)
     ]
 
     for gift in available_gifts:
@@ -221,7 +231,7 @@ def _steal_gift(thief: str, gift: str, assignments: Dict, member_stats: Dict,
     member_stats[victim]["happiness"] = 5
     member_stats[thief]["my_turn"] = 0
 
-    return victim
+    return victim, gift
 
 
 def _simulate_single_game(preferences: List[UserPreference]) -> Dict:
@@ -236,14 +246,14 @@ def _simulate_single_game(preferences: List[UserPreference]) -> Dict:
     - Subsequent players can steal (if happiness gain > 5) or open new gift
     - Gifts can only be stolen 3 times max
     - Stolen-from player gets to go again
+    - A player can not immediately steal back a gift that was just stolen from them
 
-    TODO Joana: Implement "can't steal back immediately" rule
-    TODO Joana: Apply we_hate_being_stolen_from penalty to final happiness
     """
     prefs_by_id = {p.user_id: p for p in preferences}
 
     # Initialize game state
     steals = 0
+    last_steal = {"gift": None, "victim": None}
     member_stats = {}
     for pref in preferences:
         member_stats[pref.user_id] = {
@@ -280,7 +290,7 @@ def _simulate_single_game(preferences: List[UserPreference]) -> Dict:
         if not any(st["opened"] == 1 for st in gift_status.values()):
             _open_new_gift(current, gift_status, assignments, member_stats, prefs_by_id)
         else:
-            best_gift, best_score = _choose_best_steal_target(current, prefs_by_id, gift_status)
+            best_gift, best_score = _choose_best_steal_target(current, prefs_by_id, gift_status, last_steal)
 
             # Steal if the benefit is worth it, otherwise open new gift
             if best_gift is None or best_score <= 5:
@@ -289,14 +299,18 @@ def _simulate_single_game(preferences: List[UserPreference]) -> Dict:
                 victim = _steal_gift(
                     current, best_gift, assignments, member_stats, gift_status, prefs_by_id
                 )
+                
+                last_steal["gift"] = best_gift
+                last_steal["victim"] = victim 
+                
                 steals += 1
                 play_queue.insert(0, victim)
 
-    # TODO: Apply we_hate_being_stolen_from penalty to final happiness scores
-    # for user_id, stats in member_stats.items():
-    #     if stats["stolen"] > 0:
-    #         penalty = prefs_by_id[user_id].we_hate_being_stolen_from
-    #         stats["happiness"] = max(0, stats["happiness"] - penalty)
+    # If a player had been stolen from, recalculate their happiness by considering how much they hated the action
+    for user_id, stats in member_stats.items():
+        if stats["stolen"] > 0:
+            penalty = prefs_by_id[user_id].we_hate_being_stolen_from
+            stats["happiness"] = max(0, stats["happiness"] - penalty)
 
     return {
         "assignments": assignments,
